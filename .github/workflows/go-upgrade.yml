@@ -1,0 +1,31 @@
+name: Go upgrade validation
+on:
+  pull_request:
+  push:
+    branches: [feature/go-upgrade]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: docker compose up --build -d --wait --wait-timeout 180
+      - name: Wallet query smoke test
+        run: |
+          curl --fail-with-body -sS -H 'Content-Type: application/json' --data '{"query":"{ user(name: \"Alice\") { name accounts { currency balance available } } }"}' http://localhost:3000/graphql | jq -e '(.errors == null) and (.data.user.name == "Alice") and (.data.user.accounts | length > 0)'
+      - name: Container logs
+        if: failure()
+        run: docker compose logs
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v
