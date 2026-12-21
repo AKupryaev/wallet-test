@@ -11,6 +11,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -34,8 +37,8 @@ jobs:
           gql 'mutation { transfer(fromAccountId: 701, toAccountId: 801, amount: 10) { transactionId status } }' | jq -e '(.errors == null) and (.data.transfer.status == "COMPLETED")'
           gql 'mutation { transfer(fromAccountId: 801, toAccountId: 701, amount: 10) { transactionId status } }' | jq -e '(.errors == null) and (.data.transfer.status == "COMPLETED")'
       - name: Container logs
-        if: failure()
+        if: failure() && hashFiles('docker-compose.yml') != ''
         run: docker compose logs
       - name: Cleanup
-        if: always()
+        if: always() && hashFiles('docker-compose.yml') != ''
         run: docker compose down -v
