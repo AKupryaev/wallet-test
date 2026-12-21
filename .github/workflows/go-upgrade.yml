@@ -1,0 +1,46 @@
+name: Go upgrade validation
+on:
+  pull_request:
+  push:
+    branches: [feature/go-upgrade]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: docker compose up --build -d --wait --wait-timeout 180
+      - name: Wallet query smoke test
+        run: |
+          curl --fail-with-body -sS -H 'Content-Type: application/json' --data '{"query":"{ user(name: \"Alice\") { name accounts { currency balance available } } }"}' http://localhost:3000/graphql | jq -e '(.errors == null) and (.data.user.name == "Alice") and (.data.user.accounts | length > 0)'
+      - name: Transaction smoke tests
+        run: |
+          set -euo pipefail
+          gql() {
+            jq -nc --arg query "$1" '{query:$query}' | curl --fail-with-body -sS -H 'Content-Type: application/json' --data-binary @- http://localhost:3000/graphql
+          }
+          gql 'mutation { deposit(accountId: 701, amount: 25.50) { transactionId status } }' | jq -e '(.errors == null) and (.data.deposit.status == "COMPLETED")'
+          gql 'mutation { withdraw(accountId: 701, amount: 5.25) { transactionId status } }' | jq -e '(.errors == null) and (.data.withdraw.status == "COMPLETED")'
+          gql 'mutation { transfer(fromAccountId: 701, toAccountId: 801, amount: 10) { transactionId status } }' | jq -e '(.errors == null) and (.data.transfer.status == "COMPLETED")'
+          gql 'mutation { transfer(fromAccountId: 801, toAccountId: 701, amount: 10) { transactionId status } }' | jq -e '(.errors == null) and (.data.transfer.status == "COMPLETED")'
+      - name: Container logs
+        if: failure() && hashFiles('docker-compose.yml') != ''
+        run: docker compose logs
+      - name: Cleanup
+        if: always() && hashFiles('docker-compose.yml') != ''
+        run: docker compose down -v
