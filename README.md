@@ -1,7 +1,14 @@
 # Wallet API
 
-GraphQL wallet service written in Go. It uses PostgreSQL for durable ledger
+GraphQL wallet service written in Go 1.27.5. It uses PostgreSQL for durable ledger
 data and runs two service replicas behind nginx.
+
+## Validation
+
+GitHub Actions verifies committed Go dependencies, runs `go vet`, race-enabled
+Go tests, builds the service, scans for known vulnerabilities with `govulncheck`,
+and runs GraphQL query and transaction smoke tests against Docker Compose.
+The dependency upgrade includes pgx v5.9.2 and golang.org/x/text v0.41.0.
 
 ## Run
 
